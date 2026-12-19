@@ -2053,6 +2053,27 @@ static Chunk *output_comment_cpp(Chunk *first)
 
       cmt.cont_text = leading;
 
+      // Keep the Doxygen marker ('///', '///<', '//!', '//!<') on wrapped
+      // continuation lines even when sp_cmt_cpp_doxygen is false. Otherwise a
+      // wrapped '///<' trailing comment continues with '//', which is no longer
+      // a Doxygen comment, so the next pass indents it differently.
+      if (  !options::sp_cmt_cpp_doxygen()
+         && leading.size() == 2)
+      {
+         char const *sComment = first->GetText().GetLogText();
+
+         if (  sComment[2] == '/'
+            || sComment[2] == '!')
+         {
+            cmt.cont_text += sComment[2];
+
+            if (sComment[3] == '<')
+            {
+               cmt.cont_text += '<';
+            }
+         }
+      }
+
       // Get start of comment text
       while (  *cmt_text != '\0'
             && unc_isspace(*cmt_text))
