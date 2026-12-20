@@ -1832,3 +1832,6 @@
 60205  cpp/vbrace-if-body.cfg                               cpp/VBrace_If_EmptyBody.cpp
 60206  cpp/vbrace-if-body.cfg                               cpp/VBrace_If_BraceInit.cpp
 60210  cpp/Issue_4591.cfg                                   cpp/Issue_4591.cpp
+
+# Qualified conversion operator '&' is a reference, not arithmetic
+60211  cpp/Issue_4427.cfg                                   cpp/Issue_4427.cpp
