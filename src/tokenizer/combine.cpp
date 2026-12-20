@@ -519,13 +519,14 @@ static bool handle_ternary_bool_context(Chunk *prev, Chunk const *pc, Chunk *nex
 
 
 /**
- * Handles && in conversion operator return types.
+ * Handles & and && on a conversion operator type.
  * Pattern: operator int&&() - && should be BYREF
+ * Pattern: operator std::string&() - & should be BYREF
  * Pattern: operator std::string&&() - && should be BYREF
  * Pattern: operator T&&() - && should be BYREF (template conversion)
  *
  * @param prev  The chunk before pc
- * @param pc    The && chunk
+ * @param pc    The & or && chunk
  * @param next  The chunk after pc
  * @return      true if handled, false otherwise
  */
@@ -2169,10 +2170,12 @@ static bool handle_ternary_bool_context(Chunk *prev, Chunk const *pc, Chunk *nex
 
 static bool handle_rvalue_conversion_operator(Chunk *prev, Chunk *pc, Chunk const *next)
 {
-   // Handle && in conversion operator return types
+   // Handle & and && on a conversion operator type.
    // Pattern: operator int&&() - && should be BYREF
-   // Pattern: operator std::string&&() - && should be BYREF
+   // Pattern: operator std::string&() - & should be BYREF, not arithmetic
+   // Pattern: operator std::vector<T>&() - & after the template should be BYREF
    // Pattern: operator T&&() - && should be BYREF (template conversion)
+   // The next token has to be '(' so a bitwise & inside the type is left alone.
 
    // Check if next is a paren open (the parameter list of the conversion operator)
    if (!next->Is(E_Token::CT_PAREN_OPEN))
@@ -2184,7 +2187,10 @@ static bool handle_rvalue_conversion_operator(Chunk *prev, Chunk *pc, Chunk cons
    if (  !prev->Is(E_Token::CT_TYPE)
       && !prev->Is(E_Token::CT_WORD)
       && !prev->Is(E_Token::CT_OPERATOR_VAL)
-      && !prev->Is(E_Token::CT_PARAMETER_PACK))
+      && !prev->Is(E_Token::CT_PARAMETER_PACK)
+      && !prev->Is(E_Token::CT_ANGLE_CLOSE)
+      && !prev->Is(E_Token::CT_STAR)
+      && !prev->Is(E_Token::CT_PTR_TYPE))
    {
       return(false);
    }
@@ -2196,9 +2202,9 @@ static bool handle_rvalue_conversion_operator(Chunk *prev, Chunk *pc, Chunk cons
    {
       if (tmp->Is(E_Token::CT_OPERATOR))
       {
-         // This is a conversion operator, && is an rvalue reference
-         LOG_FMT(LFCNR, "%s(%d): orig line is %zu, orig col is %zu - && is rvalue ref in conversion operator return type\n",
-                 __func__, __LINE__, pc->GetOrigLine(), pc->GetOrigCol());
+         // This is a conversion operator. '&' / '&&' is part of the type.
+         LOG_FMT(LFCNR, "%s(%d): orig line is %zu, orig col is %zu - '%s' is a ref on a conversion operator type\n",
+                 __func__, __LINE__, pc->GetOrigLine(), pc->GetOrigCol(), pc->GetLogText());
          pc->SetType(E_Token::CT_BYREF);
          return(true);
       }
@@ -2212,7 +2218,9 @@ static bool handle_rvalue_conversion_operator(Chunk *prev, Chunk *pc, Chunk cons
          || tmp->Is(E_Token::CT_PARAMETER_PACK)  // T in template
          || tmp->Is(E_Token::CT_ANGLE_CLOSE)     // end of template args
          || tmp->Is(E_Token::CT_ANGLE_OPEN)      // start of template args
-         || tmp->Is(E_Token::CT_COMMA))          // template arg separator
+         || tmp->Is(E_Token::CT_COMMA)           // template arg separator
+         || tmp->Is(E_Token::CT_STAR)
+         || tmp->Is(E_Token::CT_PTR_TYPE))
       {
          tmp = tmp->GetPrevNcNnlNi();
          continue;
@@ -3712,6 +3720,12 @@ void do_symbol_check(Chunk *prev, Chunk *pc, Chunk *next)
          // using reference = value_type &;
          pc->GetPrev()->SetType(E_Token::CT_TYPE);
          pc->SetType(E_Token::CT_BYREF);
+      }
+      else if (handle_rvalue_conversion_operator(prev, pc, next))
+      {
+         // operator std::string&(): the '&' belongs to the type.
+         // A qualified name stops the operator-value merge at '::', so the
+         // '&' was left as CT_AMP and then marked arithmetic.
       }
       else
       {
